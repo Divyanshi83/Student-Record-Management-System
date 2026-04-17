@@ -107,35 +107,298 @@ function statusBadge(status) {
 // Escape single quotes for inline onclick attributes
 function esc(s) { return String(s).replace(/'/g, "\\'"); }
 
+/* ============================================================
+   Browser fallback API
+   Vercel can serve this static frontend, but it cannot run the
+   Windows C++ WinSock server. If /api is unavailable, keep the
+   deployed app usable with localStorage-backed demo data.
+   ============================================================ */
+
+const SRMS_DEMO_KEY = 'srms-browser-demo-v1';
+let usingBrowserDemo = false;
+
+function createDemoState() {
+    const students = [
+        { id: 1001, name: 'Divyanshi Rathore', course: 'B.Tech CSE', semester: 4, cgpa: 0, email: 'divyanshi@email.com', phone: '9876543210' },
+        { id: 1002, name: 'Ananya Sharma', course: 'B.Tech CSE', semester: 4, cgpa: 0, email: 'ananya@email.com', phone: '9876543211' },
+        { id: 1003, name: 'Rohit Verma', course: 'B.Tech ECE', semester: 3, cgpa: 0, email: 'rohit@email.com', phone: '9876543212' },
+        { id: 1004, name: 'Priya Meena', course: 'B.Tech CSE', semester: 2, cgpa: 0, email: 'priya@email.com', phone: '9876543213' },
+        { id: 1005, name: 'Vikram Singh', course: 'B.Tech ME', semester: 4, cgpa: 0, email: 'vikram@email.com', phone: '9876543214' },
+        { id: 1006, name: 'Sneha Gupta', course: 'B.Tech CSE', semester: 6, cgpa: 0, email: 'sneha@email.com', phone: '9876543215' }
+    ];
+
+    const courses = [
+        { code: 'CS101', name: 'Problem Solving in C', credits: 4, semester: 'Sem-1' },
+        { code: 'CS201', name: 'Data Structures & Algorithms', credits: 4, semester: 'Sem-3' },
+        { code: 'CS301', name: 'Database Management System', credits: 4, semester: 'Sem-4' },
+        { code: 'CS302', name: 'Operating Systems', credits: 4, semester: 'Sem-4' },
+        { code: 'CS303', name: 'Computer Networks', credits: 3, semester: 'Sem-5' },
+        { code: 'MA201', name: 'Engineering Mathematics II', credits: 4, semester: 'Sem-3' }
+    ];
+
+    const grades = [
+        { student_id: 1001, subject: 'Data Structures', marks: 88, credits: 4 },
+        { student_id: 1001, subject: 'DBMS', marks: 92, credits: 4 },
+        { student_id: 1001, subject: 'Operating Systems', marks: 85, credits: 4 },
+        { student_id: 1001, subject: 'Computer Networks', marks: 79, credits: 3 },
+        { student_id: 1001, subject: 'Problem Solving C', marks: 91, credits: 4 },
+        { student_id: 1001, subject: 'Engg. Maths II', marks: 74, credits: 4 },
+        { student_id: 1002, subject: 'Data Structures', marks: 76, credits: 4 },
+        { student_id: 1002, subject: 'DBMS', marks: 80, credits: 4 },
+        { student_id: 1002, subject: 'Operating Systems', marks: 70, credits: 4 },
+        { student_id: 1002, subject: 'Problem Solving C', marks: 83, credits: 4 },
+        { student_id: 1002, subject: 'Engg. Maths II', marks: 67, credits: 4 },
+        { student_id: 1003, subject: 'Operating Systems', marks: 62, credits: 4 },
+        { student_id: 1003, subject: 'Computer Networks', marks: 58, credits: 3 },
+        { student_id: 1003, subject: 'Engg. Maths II', marks: 55, credits: 4 },
+        { student_id: 1004, subject: 'Data Structures', marks: 95, credits: 4 },
+        { student_id: 1004, subject: 'DBMS', marks: 89, credits: 4 },
+        { student_id: 1004, subject: 'Problem Solving C', marks: 97, credits: 4 },
+        { student_id: 1004, subject: 'Computer Networks', marks: 88, credits: 3 },
+        { student_id: 1005, subject: 'Engg. Maths II', marks: 44, credits: 4 },
+        { student_id: 1005, subject: 'Problem Solving C', marks: 52, credits: 4 },
+        { student_id: 1006, subject: 'Data Structures', marks: 82, credits: 4 },
+        { student_id: 1006, subject: 'DBMS', marks: 77, credits: 4 },
+        { student_id: 1006, subject: 'Computer Networks', marks: 73, credits: 3 }
+    ];
+
+    const enrollments = [
+        { student_id: 1001, course_code: 'CS301', enroll_date: '2024-08-01', status: 'Active' },
+        { student_id: 1001, course_code: 'CS302', enroll_date: '2024-08-01', status: 'Active' },
+        { student_id: 1002, course_code: 'CS301', enroll_date: '2024-08-01', status: 'Active' },
+        { student_id: 1003, course_code: 'CS302', enroll_date: '2024-08-01', status: 'Completed' },
+        { student_id: 1004, course_code: 'CS201', enroll_date: '2024-08-01', status: 'Active' },
+        { student_id: 1005, course_code: 'MA201', enroll_date: '2024-08-01', status: 'Active' }
+    ];
+
+    const state = { students, courses, grades, enrollments };
+    recalcDemoCGPAs(state);
+    return state;
+}
+
+function loadDemoState() {
+    try {
+        const saved = localStorage.getItem(SRMS_DEMO_KEY);
+        if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    const state = createDemoState();
+    saveDemoState(state);
+    return state;
+}
+
+function saveDemoState(state) {
+    localStorage.setItem(SRMS_DEMO_KEY, JSON.stringify(state));
+}
+
+function recalcDemoCGPAs(state) {
+    state.students.forEach(s => {
+        const grades = state.grades.filter(g => g.student_id == s.id);
+        const totalCredits = grades.reduce((sum, g) => sum + (parseInt(g.credits) || 4), 0);
+        if (!totalCredits) {
+            s.cgpa = 0;
+            return;
+        }
+        const weighted = grades.reduce((sum, g) => {
+            return sum + ((parseFloat(g.marks) / 10) * (parseInt(g.credits) || 4));
+        }, 0);
+        s.cgpa = Math.min(10, weighted / totalCredits);
+    });
+}
+
+function withStudentNames(state, grades) {
+    return grades.map(g => {
+        const student = state.students.find(s => s.id == g.student_id) || {};
+        return { ...g, student_name: student.name || '' };
+    }).sort((a, b) => (a.student_name + a.subject).localeCompare(b.student_name + b.subject));
+}
+
+function withEnrollmentNames(state) {
+    return state.enrollments.map(e => {
+        const student = state.students.find(s => s.id == e.student_id) || {};
+        const course = state.courses.find(c => c.code === e.course_code) || {};
+        return {
+            ...e,
+            student_name: student.name || '',
+            course_name: course.name || '',
+            credits: course.credits || 0
+        };
+    }).sort((a, b) => a.student_name.localeCompare(b.student_name));
+}
+
+function average(values) {
+    return values.length ? values.reduce((sum, v) => sum + parseFloat(v || 0), 0) / values.length : 0;
+}
+
+function demoResponse(success, message) {
+    return success ? { success: true, message } : { success: false, error: message };
+}
+
+async function localApi(method, rawUrl, data) {
+    usingBrowserDemo = true;
+    const state = loadDemoState();
+    const url = new URL(rawUrl, window.location.origin);
+    const path = url.pathname;
+    const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
+    let result;
+
+    if (method === 'GET' && path === '/api/students') {
+        result = [...state.students].sort((a, b) => a.name.localeCompare(b.name));
+    } else if (method === 'POST' && path === '/api/students') {
+        if (state.students.some(s => s.id == data.id)) return demoResponse(false, 'Student ID already exists');
+        state.students.push({ ...data, cgpa: parseFloat(data.cgpa || 0) });
+        result = demoResponse(true, 'Student added successfully');
+    } else if (parts[0] === 'api' && parts[1] === 'students' && parts[2]) {
+        const id = parseInt(parts[2]);
+        const index = state.students.findIndex(s => s.id == id);
+        if (index === -1) return demoResponse(false, 'Student not found');
+        if (method === 'PUT') {
+            state.students[index] = { ...state.students[index], ...data, id };
+            result = demoResponse(true, 'Student updated');
+        } else if (method === 'DELETE') {
+            state.students.splice(index, 1);
+            state.grades = state.grades.filter(g => g.student_id != id);
+            state.enrollments = state.enrollments.filter(e => e.student_id != id);
+            result = demoResponse(true, 'Student removed successfully');
+        }
+    } else if (method === 'GET' && path === '/api/courses') {
+        result = [...state.courses].sort((a, b) => a.code.localeCompare(b.code));
+    } else if (method === 'POST' && path === '/api/courses') {
+        if (state.courses.some(c => c.code === data.code)) return demoResponse(false, 'Course code already exists');
+        state.courses.push({ ...data, credits: parseInt(data.credits || 4) });
+        result = demoResponse(true, 'Course added');
+    } else if (parts[0] === 'api' && parts[1] === 'courses' && parts[2]) {
+        const code = parts[2];
+        const index = state.courses.findIndex(c => c.code === code);
+        if (index === -1) return demoResponse(false, 'Course not found');
+        if (method === 'PUT') {
+            state.courses[index] = { ...state.courses[index], ...data, code };
+            result = demoResponse(true, 'Course updated successfully');
+        } else if (method === 'DELETE') {
+            state.courses.splice(index, 1);
+            state.enrollments = state.enrollments.filter(e => e.course_code !== code);
+            result = demoResponse(true, 'Course removed successfully');
+        }
+    } else if (method === 'GET' && path === '/api/grades') {
+        const studentId = url.searchParams.get('student_id');
+        const grades = studentId ? state.grades.filter(g => g.student_id == studentId) : state.grades;
+        result = withStudentNames(state, grades);
+    } else if (method === 'POST' && path === '/api/grades') {
+        if (!state.students.some(s => s.id == data.student_id)) return demoResponse(false, 'Student not found or was removed');
+        const index = state.grades.findIndex(g => g.student_id == data.student_id && g.subject === data.subject);
+        const grade = {
+            student_id: parseInt(data.student_id),
+            subject: data.subject,
+            marks: parseFloat(data.marks),
+            credits: parseInt(data.credits || 4)
+        };
+        if (index === -1) state.grades.push(grade);
+        else state.grades[index] = grade;
+        recalcDemoCGPAs(state);
+        result = demoResponse(true, 'Grade saved. CGPA updated.');
+    } else if (parts[0] === 'api' && parts[1] === 'grades' && parts[2] && parts[3] && method === 'DELETE') {
+        const studentId = parseInt(parts[2]);
+        const subject = parts[3];
+        const before = state.grades.length;
+        state.grades = state.grades.filter(g => !(g.student_id == studentId && g.subject === subject));
+        recalcDemoCGPAs(state);
+        result = before === state.grades.length ? demoResponse(false, 'Grade not found') : demoResponse(true, 'Grade removed. CGPA updated.');
+    } else if (method === 'GET' && path === '/api/enrollments') {
+        result = withEnrollmentNames(state);
+    } else if (method === 'POST' && path === '/api/enrollments') {
+        if (state.enrollments.some(e => e.student_id == data.student_id && e.course_code === data.course_code)) {
+            return demoResponse(false, 'Already enrolled in this course');
+        }
+        if (!state.students.some(s => s.id == data.student_id) || !state.courses.some(c => c.code === data.course_code)) {
+            return demoResponse(false, 'Student or course not found - check IDs and try again');
+        }
+        state.enrollments.push({
+            student_id: parseInt(data.student_id),
+            course_code: data.course_code,
+            enroll_date: new Date().toISOString().slice(0, 10),
+            status: data.status || 'Active'
+        });
+        result = demoResponse(true, 'Enrolled successfully');
+    } else if (parts[0] === 'api' && parts[1] === 'enrollments' && parts[2] && parts[3] && method === 'DELETE') {
+        const studentId = parseInt(parts[2]);
+        const courseCode = parts[3];
+        const before = state.enrollments.length;
+        state.enrollments = state.enrollments.filter(e => !(e.student_id == studentId && e.course_code === courseCode));
+        result = before === state.enrollments.length ? demoResponse(false, 'Enrollment not found') : demoResponse(true, 'Enrollment removed');
+    } else if (method === 'GET' && path === '/api/reports/summary') {
+        result = {
+            total_students: state.students.length,
+            total_courses: state.courses.length,
+            total_grades: state.grades.length,
+            avg_cgpa: average(state.students.map(s => s.cgpa)).toFixed(2)
+        };
+    } else if (method === 'GET' && path === '/api/reports/top') {
+        result = [...state.students].sort((a, b) => b.cgpa - a.cgpa).slice(0, 5);
+    } else if (method === 'GET' && path === '/api/reports/rank') {
+        result = [...state.students]
+            .sort((a, b) => b.cgpa - a.cgpa)
+            .map(s => ({ ...s, rank: state.students.filter(other => other.cgpa > s.cgpa).length + 1 }));
+    } else if (method === 'GET' && path === '/api/reports/atrisk') {
+        result = state.students.filter(s => s.cgpa < 5).sort((a, b) => a.cgpa - b.cgpa);
+    } else if (method === 'GET' && path === '/api/reports/course-avg') {
+        const courses = [...new Set(state.students.map(s => s.course))];
+        result = courses.map(course => {
+            const list = state.students.filter(s => s.course === course);
+            return { course, avg_cgpa: average(list.map(s => s.cgpa)).toFixed(2), total_students: list.length };
+        }).sort((a, b) => b.avg_cgpa - a.avg_cgpa);
+    } else if (method === 'GET' && path === '/api/reports/subject-avg') {
+        const subjects = [...new Set(state.grades.map(g => g.subject))];
+        result = subjects.map(subject => {
+            const list = state.grades.filter(g => g.subject === subject);
+            const marks = list.map(g => parseFloat(g.marks));
+            return {
+                subject,
+                avg_marks: average(marks).toFixed(2),
+                highest: Math.max(...marks).toFixed(2),
+                lowest: Math.min(...marks).toFixed(2),
+                total: list.length
+            };
+        }).sort((a, b) => b.avg_marks - a.avg_marks);
+    }
+
+    if (result === undefined) throw new Error('Demo route not found: ' + method + ' ' + path);
+    saveDemoState(state);
+    return result;
+}
+
+async function fetchJsonOrFallback(method, url, data) {
+    try {
+        const options = { method };
+        if (data !== undefined) {
+            options.headers = { 'Content-Type': 'application/json' };
+            options.body = JSON.stringify(data);
+        }
+        const res = await fetch(url, options);
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+            throw new Error('API unavailable');
+        }
+        return await res.json();
+    } catch (e) {
+        return localApi(method, url, data);
+    }
+}
+
 /* ===== API Fetch Helpers ===== */
 
 async function apiGet(url) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error('Server error ' + res.status);
-    return await res.json();
+    return fetchJsonOrFallback('GET', url);
 }
 
 async function apiPost(url, data) {
-    const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-    });
-    return await res.json();
+    return fetchJsonOrFallback('POST', url, data);
 }
 
 async function apiPut(url, data) {
-    const res = await fetch(url, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-    });
-    return await res.json();
+    return fetchJsonOrFallback('PUT', url, data);
 }
 
 async function apiDelete(url) {
-    const res = await fetch(url, { method: 'DELETE' });
-    return await res.json();
+    return fetchJsonOrFallback('DELETE', url);
 }
 
 /* ============================================================
